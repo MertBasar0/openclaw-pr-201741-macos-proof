@@ -26,13 +26,24 @@ if [[ "$phase" == gateway ]]; then
     echo "Older CLI: $name"
     if ! "$cli" --profile "$profile" "$@" > "$RUNNER_TEMP/$name.log" 2>&1; then
       echo "Gateway preparation failed at $name"
-      grep -Eio 'unknown (command|option)( [^[:space:]]+){1,2}|EACCES|ENOENT|EADDRINUSE|not supported|requires (Node|Bun)[^,;]*|not permitted|not loaded|bootstrap failed|Cannot find module|not installed|non-interactive[^.]{0,90}' "$RUNNER_TEMP/$name.log" | head -8 || true
+      python3 - "$RUNNER_TEMP/$name.log" <<'PY'
+import re, sys
+from pathlib import Path
+lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+for line in lines[-15:]:
+    if re.search(r"token|secret|private.key|bearer|password|device.id|api.key|BEGIN |cookie|https?://", line, re.I):
+        continue
+    line = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]|[\w+/=-]{22,}|/[^\s]*|[\w.%-]+@[\w.-]+|\b(?:\d+\.){3}\d+\b", "[...]", line)
+    print(line[:300])
+PY
       return 1
     fi
   }
   run_gateway setup setup --baseline --workspace "$RUNNER_TEMP/test-workspace"
-  run_gateway prepare doctor --client-credentials --fix --non-interactive
   run_gateway install gateway install --force --json
+  if [[ ! -s "$db" ]]; then
+    run_gateway prepare doctor --client-credentials --fix --non-interactive || true
+  fi
   label="ai.openclaw.$profile"
   plist="$HOME/Library/LaunchAgents/$label.plist"
   if [[ ! -f "$plist" ]]; then
@@ -42,7 +53,11 @@ if [[ "$phase" == gateway ]]; then
   fi
   # Keep the authentic service definition and let the owner finish opening its state.
   for _ in {1..30}; do [[ -s "$db" ]] && break; sleep 1; done
-  if [[ ! -s "$db" ]]; then echo "Old owner did not initialize the shared SQLite database"; exit 1; fi
+  if [[ ! -s "$db" ]]; then
+    echo "Old owner did not initialize the shared SQLite database"
+    run_gateway status gateway status || true
+    exit 1
+  fi
   target="gui/$(id -u)/$label"
   if launchctl print "$target" >/dev/null 2>&1; then launchctl bootout "$target"; fi
   for _ in {1..20}; do launchctl print "$target" >/dev/null 2>&1 || break; sleep 1; done
@@ -75,7 +90,7 @@ if [[ "$phase" == build ]]; then
   { echo "App commit $app_sha"; echo "App version $app_version"; echo "Older npm Gateway $old_version"; sw_vers; xcodebuild -version; } | tee "$out/build.txt"
   exit 0
 fi
-[[ "$phase" == observe ]]
+[[ "$phase" == observe || "$phase" == control ]]
 swiftc capture-alert.swift -o "$RUNNER_TEMP/capture-alert"
 app_pid=
 stop_app() {
@@ -114,11 +129,7 @@ observe() {
   echo "Observed $label alert. Matching text in this app process's credentials log: $cause" >> "$out/build.txt"
   stop_app
 }
-if [[ "$lane" == base ]]; then
-  observe base 'doctor' 'restore' 'backup'
-else
-  head_result=0
-  observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update' || head_result=$?
+if [[ "$phase" == control ]]; then
   # The generic control uses a clean default profile independent of the named service.
   # The unnamed profile uses a separate native identity root on this fresh runner.
   profile=""
@@ -128,5 +139,8 @@ else
   /usr/bin/sqlite3 "$root/client/credentials.sqlite" 'CREATE TABLE incompatible(value TEXT); PRAGMA user_version=1;'
   chmod 600 "$root/client/credentials.sqlite"
   observe native-control 'doctor' 'restore' 'backup'
-  exit "$head_result"
+elif [[ "$lane" == base ]]; then
+  observe base 'doctor' 'restore' 'backup'
+else
+  observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update'
 fi

@@ -5,12 +5,13 @@ on:
       lane:
         description: App revision to build
         type: choice
-        options: [both, base, head]
+        options: [both, base, head, service-only]
         default: both
 permissions:
   contents: read
 jobs:
   packaged-app:
+    if: inputs.lane != 'service-only'
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +25,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.19.0
-      - name: Install older separately managed Gateway
-        run: bash packaged-app.sh ${{ matrix.lane }} gateway
       - uses: actions/cache/restore@v4
         id: built
         with:
@@ -39,11 +38,29 @@ jobs:
         with:
           path: ${{ runner.temp }}/pr201741-built/OpenClaw.app
           key: ${{ steps.built.outputs.cache-primary-key }}
-      - name: Observe launch alerts
+      - name: Install older separately managed Gateway
+        id: gateway
+        run: bash packaged-app.sh ${{ matrix.lane }} gateway
+      - name: Observe launch alert with older service
         run: bash packaged-app.sh ${{ matrix.lane }} observe
+      - name: Observe independent native-error control
+        if: always() && matrix.lane == 'head' && steps.built.outcome == 'success' && !cancelled()
+        run: bash packaged-app.sh head control
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Packaged-app-${{ matrix.lane }}
           path: verified/
           retention-days: 30
+  service-only:
+    if: inputs.lane == 'service-only'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+      - run: bash packaged-app.sh base gateway
