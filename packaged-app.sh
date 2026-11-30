@@ -14,6 +14,7 @@ git init -q source
 cd source
 git fetch -q --depth=1 https://github.com/MertBasar0/openclaw.git "$sha"
 git checkout -q --detach "$sha"
+bash ../apply-build-fix.sh "$out/upstream-209400.patch"
 npm install --global pnpm@12.15.0
 export BUILD_CONFIG=debug OPENCLAW_SKIP_MLX_TTS=1 SIGN_IDENTITY=- BUILD_ARCHS=arm64
 bash scripts/package-mac-app.sh

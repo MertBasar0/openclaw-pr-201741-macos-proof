@@ -13,6 +13,7 @@ case "$lane" in
   base|head) git checkout -q --detach "${!lane}" ;;
   *) exit 2 ;;
 esac
+bash ../apply-build-fix.sh "$out/upstream-209400.patch"
 if [[ "$lane" == base ]]; then
   testfile=apps/macos/Tests/OpenClawIPCTests/ClientCredentialStartupTests.swift
   git diff --no-color "$base" "$head" -- "$testfile" > "$RUNNER_TEMP/tests.diff"
