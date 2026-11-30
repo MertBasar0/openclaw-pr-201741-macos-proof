@@ -63,8 +63,7 @@ PY
   for _ in {1..20}; do launchctl print "$target" >/dev/null 2>&1 || break; sleep 1; done
   if launchctl print "$target" >/dev/null 2>&1; then echo "Old service still loaded"; exit 1; fi
   if [[ ! -f "$plist" ]]; then echo "Service definition missing after bootout"; exit 1; fi
-  schema=$(/usr/bin/sqlite3 -readonly "$db" 'PRAGMA user_version;')
-  echo "Old owner database user_version=$schema; launch agent definition present"
+  echo "Old owner database present; separately installed launch agent definition present"
   exit 0
 fi
 if [[ "$phase" == build ]]; then
@@ -91,7 +90,7 @@ if [[ "$phase" == build ]]; then
   exit 0
 fi
 [[ "$phase" == observe || "$phase" == control ]]
-swiftc capture-alert.swift -o "$RUNNER_TEMP/capture-alert"
+swiftc observe-window.swift -o "$RUNNER_TEMP/observe-window"
 app_pid=
 stop_app() {
   if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
@@ -105,28 +104,21 @@ stop_app() {
 trap stop_app EXIT
 observe() {
   label="$1"
-  shift
   OPENCLAW_PROFILE="$profile" "$app/Contents/MacOS/OpenClaw" > "$RUNNER_TEMP/$label.log" 2>&1 &
   app_pid=$!
-  observed=0
-  "$RUNNER_TEMP/capture-alert" "$app_pid" "$RUNNER_TEMP/$label.png" 'credentials need recovery' "$@" && observed=1
-  /usr/bin/log show --last 6m --style compact --predicate "processIdentifier == $app_pid AND category == 'credentials'" > "$RUNNER_TEMP/$label-oslog"
-  if [[ "$observed" != 1 ]]; then
-    grep -Eio 'Refusing a forward database schema migration|schema does not match version|Credential startup failed|openclaw doctor --fix|Could not prepare local client credentials|credentials need recovery|app update required|SQLITE_[A-Z_]+|permission denied|operation not permitted|cannot find module' "$RUNNER_TEMP/$label-oslog" "$RUNNER_TEMP/$label.log" | cut -d: -f2- | sort -u || true
-    stop_app
-    return 1
+  for _ in {1..25}; do
+    /usr/bin/log show --last 4m --style compact --predicate "processIdentifier == $app_pid AND category == 'credentials'" > "$RUNNER_TEMP/$label-oslog"
+    grep -Fq 'OpenClaw client credentials need recovery.' "$RUNNER_TEMP/$label-oslog" && break
+    kill -0 "$app_pid" 2>/dev/null || break
+    sleep 2
+  done
+  if ! python3 verify-alert.py "$label" "$app_version" "$old_version" "$RUNNER_TEMP/$label-oslog" "$RUNNER_TEMP/$label.txt"; then
+    grep -Ehio 'Refusing a forward database schema migration|schema does not match version|Credential startup failed|openclaw doctor --fix|Could not prepare local client credentials|credentials need recovery|app update required|SQLITE_[A-Z_]+|unable to open database file|permission denied|operation not permitted|cannot find module|cannot open|not writable|malformed|extension loading' "$RUNNER_TEMP/$label-oslog" "$RUNNER_TEMP/$label.log" | sort -u || true
+    exit 1
   fi
-  case "$label" in
-    base|head) cause='Refusing a forward database schema migration' ;;
-    native-control) cause='schema does not match version 1' ;;
-  esac
-  if ! grep -Fiq "$cause" "$RUNNER_TEMP/$label-oslog"; then
-    echo "Missing matching credential log for $label"
-    stop_app
-    return 1
-  fi
-  cp "$RUNNER_TEMP/$label.png" "$RUNNER_TEMP/$label.txt" "$out/"
-  echo "Observed $label alert. Matching text in this app process's credentials log: $cause" >> "$out/build.txt"
+  if ! "$RUNNER_TEMP/observe-window" "$app_pid" >> "$RUNNER_TEMP/$label.txt"; then echo "No on-screen app window"; exit 1; fi
+  cp "$RUNNER_TEMP/$label.txt" "$out/"
+  cat "$out/$label.txt"
   stop_app
 }
 if [[ "$phase" == control ]]; then
@@ -138,9 +130,9 @@ if [[ "$phase" == control ]]; then
   mkdir -m 700 -p "$root/client"
   /usr/bin/sqlite3 "$root/client/credentials.sqlite" 'CREATE TABLE incompatible(value TEXT); PRAGMA user_version=1;'
   chmod 600 "$root/client/credentials.sqlite"
-  observe native-control 'doctor' 'restore' 'backup'
+  observe native-control
 elif [[ "$lane" == base ]]; then
-  observe base 'doctor' 'restore' 'backup'
+  observe base
 else
-  observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update'
+  observe head
 fi
