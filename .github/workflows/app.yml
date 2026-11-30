@@ -24,8 +24,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.19.0
-      - name: Build pinned app and observe launch alert
-        run: bash packaged-app.sh ${{ matrix.lane }}
+      - name: Install older separately managed Gateway
+        run: bash packaged-app.sh ${{ matrix.lane }} gateway
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: ${{ runner.temp }}/pr201741-built/OpenClaw.app
+          key: packaged-211c313166-39607dbb88-209400-26-v1-${{ matrix.lane }}
+      - name: Build and verify pinned application
+        run: bash packaged-app.sh ${{ matrix.lane }} build
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/pr201741-built/OpenClaw.app
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - name: Observe launch alerts
+        run: bash packaged-app.sh ${{ matrix.lane }} observe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

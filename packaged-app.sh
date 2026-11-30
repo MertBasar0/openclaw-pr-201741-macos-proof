@@ -8,30 +8,56 @@ case "$lane" in
 esac
 [[ "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == macOS ]]
 out="$PWD/verified"
-mkdir "$out"
-swiftc capture-alert.swift -o "$RUNNER_TEMP/capture-alert"
-git init -q source
-cd source
-git fetch -q --depth=1 https://github.com/MertBasar0/openclaw.git "$sha"
-git checkout -q --detach "$sha"
-bash ../apply-build-fix.sh "$out/upstream-209400.patch"
-npm install --global pnpm@12.15.0
-export BUILD_CONFIG=debug OPENCLAW_SKIP_MLX_TTS=1 SIGN_IDENTITY=- BUILD_ARCHS=arm64
-bash scripts/package-mac-app.sh
-app=dist/OpenClaw.app
+mkdir -p "$out"
+old_version=2026.11.4
+prefix=/tmp/pr201741-old
+cli="$prefix/bin/openclaw"
+profile=proof201741
+app="$RUNNER_TEMP/pr201741-built/OpenClaw.app"
+phase="$2"
+if [[ "$phase" == gateway ]]; then
+  npm install --global --prefix "$prefix" --allow-scripts=openclaw "openclaw@$old_version"
+  "$cli" --version
+  run_gateway() {
+    name="$1"
+    shift
+    echo "Older CLI: $name"
+    if ! "$cli" --profile "$profile" "$@" > "$RUNNER_TEMP/$name.log" 2>&1; then
+      echo "Gateway preparation failed at $name"
+      grep -Eio 'unknown (command|option)( [^[:space:]]+){1,2}|EACCES|ENOENT|EADDRINUSE|not supported|requires (Node|Bun)[^,;]*|not permitted|not loaded|bootstrap failed|Cannot find module|not installed|non-interactive[^.]{0,90}' "$RUNNER_TEMP/$name.log" | head -8 || true
+      exit 1
+    fi
+  }
+  run_gateway setup setup --baseline --workspace "$RUNNER_TEMP/test-workspace"
+  run_gateway install gateway install --force
+  run_gateway stop gateway stop
+  exit 0
+fi
+if [[ "$phase" == build ]]; then
+  git init -q source
+  cd source
+  git fetch -q --depth=1 https://github.com/MertBasar0/openclaw.git "$sha"
+  git checkout -q --detach "$sha"
+  bash ../apply-build-fix.sh "$out/upstream-209400.patch"
+  if [[ ! -d "$app" ]]; then
+    npm install --global pnpm@12.15.0
+    export BUILD_CONFIG=debug OPENCLAW_SKIP_MLX_TTS=1 SIGN_IDENTITY=- BUILD_ARCHS=arm64
+    bash scripts/package-mac-app.sh
+    mkdir -p "$(dirname "$app")"
+    mv dist/OpenClaw.app "$app"
+  fi
+  codesign --verify --deep --strict "$app"
+fi
 info="$app/Contents/Info.plist"
 app_sha=$(/usr/libexec/PlistBuddy -c 'Print :OpenClawGitCommit' "$info")
 [[ "$sha" == "$app_sha" ]]
 app_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info")
-{ echo "App commit $app_sha"; echo "App version $app_version"; sw_vers; xcodebuild -version; } | tee "$out/build.txt"
-old_version=2026.11.4
-prefix=/tmp/pr201741-old
-npm install --prefix "$prefix" "openclaw@$old_version" --allow-scripts=openclaw
-cli="$prefix/node_modules/.bin/openclaw"
-profile=proof201741
-"$cli" --profile "$profile" setup --baseline --workspace "$RUNNER_TEMP/test-workspace" > "$RUNNER_TEMP/setup.log" 2>&1
-"$cli" --profile "$profile" gateway install --force > "$RUNNER_TEMP/install.log" 2>&1
-"$cli" --profile "$profile" gateway stop > "$RUNNER_TEMP/stop.log" 2>&1
+if [[ "$phase" == build ]]; then
+  { echo "App commit $app_sha"; echo "App version $app_version"; echo "Older npm Gateway $old_version"; sw_vers; xcodebuild -version; } | tee "$out/build.txt"
+  exit 0
+fi
+[[ "$phase" == observe ]]
+swiftc capture-alert.swift -o "$RUNNER_TEMP/capture-alert"
 app_pid=
 stop_app() {
   if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
@@ -48,25 +74,40 @@ observe() {
   shift
   OPENCLAW_PROFILE="$profile" "$app/Contents/MacOS/OpenClaw" > "$RUNNER_TEMP/$label.log" 2>&1 &
   app_pid=$!
-  "$RUNNER_TEMP/capture-alert" "$app_pid" "$RUNNER_TEMP/$label.png" 'credentials need recovery' "$@"
+  observed=0
+  "$RUNNER_TEMP/capture-alert" "$app_pid" "$RUNNER_TEMP/$label.png" 'credentials need recovery' "$@" && observed=1
   /usr/bin/log show --last 6m --style compact --predicate "processIdentifier == $app_pid AND category == 'credentials'" > "$RUNNER_TEMP/$label-oslog"
+  if [[ "$observed" != 1 ]]; then
+    grep -Eio 'Refusing a forward database schema migration|schema does not match version|Credential startup failed|openclaw doctor --fix|Could not prepare local client credentials|credentials need recovery|app update required|SQLITE_[A-Z_]+|permission denied|operation not permitted|cannot find module' "$RUNNER_TEMP/$label-oslog" "$RUNNER_TEMP/$label.log" | cut -d: -f2- | sort -u || true
+    stop_app
+    return 1
+  fi
   case "$label" in
-    base|head) grep -Fiq 'Refusing a forward database schema migration' "$RUNNER_TEMP/$label-oslog" ;;
-    native-control) grep -Eiq 'schema does not match version|incompatible' "$RUNNER_TEMP/$label-oslog" ;;
+    base|head) cause='Refusing a forward database schema migration' ;;
+    native-control) cause='schema does not match version 1' ;;
   esac
+  if ! grep -Fiq "$cause" "$RUNNER_TEMP/$label-oslog"; then
+    echo "Missing matching credential log for $label"
+    stop_app
+    return 1
+  fi
   cp "$RUNNER_TEMP/$label.png" "$RUNNER_TEMP/$label.txt" "$out/"
-  echo "Observed $label alert and matching failure in app credential logs." >> "$out/build.txt"
+  echo "Observed $label alert. Matching text in this app process's credentials log: $cause" >> "$out/build.txt"
   stop_app
 }
 if [[ "$lane" == base ]]; then
   observe base 'doctor' 'restore' 'backup'
 else
-  observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update'
+  head_result=0
+  observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update' || head_result=$?
   "$cli" --profile "$profile" gateway uninstall > "$RUNNER_TEMP/uninstall.log" 2>&1
+  # The unnamed profile uses a separate native identity root on this fresh runner.
+  profile=""
   root="$HOME/Library/Application Support/OpenClaw"
   if [[ -e "$root" ]]; then mv "$root" "$RUNNER_TEMP/identity-before-control"; fi
   mkdir -m 700 -p "$root/client"
   /usr/bin/sqlite3 "$root/client/credentials.sqlite" 'CREATE TABLE incompatible(value TEXT); PRAGMA user_version=1;'
   chmod 600 "$root/client/credentials.sqlite"
   observe native-control 'doctor' 'restore' 'backup'
+  exit "$head_result"
 fi
