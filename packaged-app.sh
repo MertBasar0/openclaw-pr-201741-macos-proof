@@ -107,7 +107,7 @@ observe() {
   OPENCLAW_PROFILE="$profile" "$app/Contents/MacOS/OpenClaw" > "$RUNNER_TEMP/$label.log" 2>&1 &
   app_pid=$!
   for _ in {1..25}; do
-    /usr/bin/log show --last 4m --style compact --predicate "processIdentifier == $app_pid AND category == 'credentials'" > "$RUNNER_TEMP/$label-oslog"
+    /usr/bin/log show --last 4m --style json --predicate "processIdentifier == $app_pid AND category == 'credentials'" > "$RUNNER_TEMP/$label-oslog"
     grep -Fq 'OpenClaw client credentials need recovery.' "$RUNNER_TEMP/$label-oslog" && break
     kill -0 "$app_pid" 2>/dev/null || break
     sleep 2

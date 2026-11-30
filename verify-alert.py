@@ -1,10 +1,12 @@
 """Extract the specific cause and presentation text from the launched process's logs."""
+import json
 import re
 import sys
 from pathlib import Path
 
 label, app_version, old_version, source, output = sys.argv[1:]
-lines = Path(source).read_text(errors="replace").splitlines()
+entries = json.loads(Path(source).read_text())
+lines = [entry["eventMessage"] for entry in entries if isinstance(entry.get("eventMessage"), str)]
 title = "OpenClaw client credentials need recovery. "
 generic = ("Quit OpenClaw, run openclaw doctor --fix with the matching CLI, then reopen OpenClaw. "
            "If you restored a backup, restore its matching client credentials too.")
