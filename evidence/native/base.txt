@@ -1,0 +1,18 @@
+39607dbb88223eebb4e2e31492da99abbd35bb43
+ProductName:		macOS
+ProductVersion:		26.7.2
+BuildVersion:		25G332
+Xcode 26.4.1
+Build version 17E202
+Apple Swift version 6.3.1 (swiftlang-6.3.1.1.2 clang-2100.0.123.102)
+Target: arm64-apple-macosx26.0
+v24.19.0
+Test process exit code: 1
+✔ Test "a mismatched bundled build never dispatches preparation through another CLI" passed after 0.107 seconds.
+✔ Test "cancellation after preparation settles cannot report startup ready" passed after 0.142 seconds.
+✔ Test "startup uses the matching bundled owner and explicit execution root" with 2 test cases passed after 0.212 seconds.
+✔ Test "failed preparation cannot report startup ready or select a fallback CLI" passed after 0.217 seconds.
+✔ Test "newer shared state requires a compatible app" passed after 0.228 seconds.
+✘ Test "settled CLI schema refusal carries its recovery suggestion" recorded an issue at ClientCredentialStartupTests.swift:25:13: Expectation failed: ((error as NSError).localizedRecoverySuggestion → nil) == (refusal → "Refusing a forward database schema migration: this CLI is 2026.10.5 but the Gateway service runs 2026.10.4 from /opt/openclaw; run openclaw update (or the CLI from /opt/openclaw).")
+✘ Test "settled CLI schema refusal carries its recovery suggestion" failed after 0.231 seconds with 1 issue.
+✘ Test run with 6 tests in 1 suite failed after 0.236 seconds with 1 issue.
