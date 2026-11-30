@@ -16,6 +16,8 @@ profile=proof201741
 app="$RUNNER_TEMP/pr201741-built/OpenClaw.app"
 phase="$2"
 if [[ "$phase" == gateway ]]; then
+  export OPENCLAW_STATE_DIR="$HOME/.openclaw-$profile"
+  db="$OPENCLAW_STATE_DIR/state/openclaw.sqlite"
   npm install --global --prefix "$prefix" --allow-scripts=openclaw "openclaw@$old_version"
   "$cli" --version
   run_gateway() {
@@ -29,6 +31,7 @@ if [[ "$phase" == gateway ]]; then
     fi
   }
   run_gateway setup setup --baseline --workspace "$RUNNER_TEMP/test-workspace"
+  run_gateway prepare doctor --client-credentials --fix --non-interactive
   run_gateway install gateway install --force --json
   label="ai.openclaw.$profile"
   plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -37,16 +40,16 @@ if [[ "$phase" == gateway ]]; then
     node -e 'const fs=require("node:fs");try{const v=JSON.parse(fs.readFileSync(process.argv[1]));for(const k of ["result","status","action","ok"])if(typeof v[k]==="boolean" || /^[a-z-]{1,40}$/.test(String(v[k])))console.log(k,String(v[k]))}catch{}' "$RUNNER_TEMP/install.log"
     exit 1
   fi
-  if ! run_gateway stop gateway stop; then
-    # Keep the authentic installed definition, but stop the disposable user service.
-    target="gui/$(id -u)/$label"
-    if launchctl print "$target" >/dev/null 2>&1; then launchctl bootout "$target"; fi
-    if launchctl print "$target" >/dev/null 2>&1; then exit 1; fi
-  fi
-  [[ -f "$plist" ]]
-  db="$HOME/.openclaw-$profile/state/openclaw.sqlite"
-  [[ -f "$db" ]]
-  /usr/bin/sqlite3 -readonly "$db" 'PRAGMA user_version;'
+  # Keep the authentic service definition and let the owner finish opening its state.
+  for _ in {1..30}; do [[ -s "$db" ]] && break; sleep 1; done
+  if [[ ! -s "$db" ]]; then echo "Old owner did not initialize the shared SQLite database"; exit 1; fi
+  target="gui/$(id -u)/$label"
+  if launchctl print "$target" >/dev/null 2>&1; then launchctl bootout "$target"; fi
+  for _ in {1..20}; do launchctl print "$target" >/dev/null 2>&1 || break; sleep 1; done
+  if launchctl print "$target" >/dev/null 2>&1; then echo "Old service still loaded"; exit 1; fi
+  if [[ ! -f "$plist" ]]; then echo "Service definition missing after bootout"; exit 1; fi
+  schema=$(/usr/bin/sqlite3 -readonly "$db" 'PRAGMA user_version;')
+  echo "Old owner database user_version=$schema; launch agent definition present"
   exit 0
 fi
 if [[ "$phase" == build ]]; then
