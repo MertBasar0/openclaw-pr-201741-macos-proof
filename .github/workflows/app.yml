@@ -1,6 +1,12 @@
 name: Packaged macOS launch alerts for PR 201741
 on:
   workflow_dispatch:
+    inputs:
+      lane:
+        description: App revision to build
+        type: choice
+        options: [both, base, head]
+        default: both
 permissions:
   contents: read
 jobs:
@@ -8,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [base, head]
+        lane: ${{ fromJSON(inputs.lane == 'head' && '["head"]' || inputs.lane == 'base' && '["base"]' || '["base","head"]') }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
