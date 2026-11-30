@@ -25,12 +25,28 @@ if [[ "$phase" == gateway ]]; then
     if ! "$cli" --profile "$profile" "$@" > "$RUNNER_TEMP/$name.log" 2>&1; then
       echo "Gateway preparation failed at $name"
       grep -Eio 'unknown (command|option)( [^[:space:]]+){1,2}|EACCES|ENOENT|EADDRINUSE|not supported|requires (Node|Bun)[^,;]*|not permitted|not loaded|bootstrap failed|Cannot find module|not installed|non-interactive[^.]{0,90}' "$RUNNER_TEMP/$name.log" | head -8 || true
-      exit 1
+      return 1
     fi
   }
   run_gateway setup setup --baseline --workspace "$RUNNER_TEMP/test-workspace"
-  run_gateway install gateway install --force
-  run_gateway stop gateway stop
+  run_gateway install gateway install --force --json
+  label="ai.openclaw.$profile"
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  if [[ ! -f "$plist" ]]; then
+    echo "The older CLI did not leave the expected service definition."
+    node -e 'const fs=require("node:fs");try{const v=JSON.parse(fs.readFileSync(process.argv[1]));for(const k of ["result","status","action","ok"])if(typeof v[k]==="boolean" || /^[a-z-]{1,40}$/.test(String(v[k])))console.log(k,String(v[k]))}catch{}' "$RUNNER_TEMP/install.log"
+    exit 1
+  fi
+  if ! run_gateway stop gateway stop; then
+    # Keep the authentic installed definition, but stop the disposable user service.
+    target="gui/$(id -u)/$label"
+    if launchctl print "$target" >/dev/null 2>&1; then launchctl bootout "$target"; fi
+    if launchctl print "$target" >/dev/null 2>&1; then exit 1; fi
+  fi
+  [[ -f "$plist" ]]
+  db="$HOME/.openclaw-$profile/state/openclaw.sqlite"
+  [[ -f "$db" ]]
+  /usr/bin/sqlite3 -readonly "$db" 'PRAGMA user_version;'
   exit 0
 fi
 if [[ "$phase" == build ]]; then
@@ -100,7 +116,7 @@ if [[ "$lane" == base ]]; then
 else
   head_result=0
   observe head 'refusing a forward database schema migration' "$app_version" "$old_version" 'pr201741-old' 'openclaw update' || head_result=$?
-  "$cli" --profile "$profile" gateway uninstall > "$RUNNER_TEMP/uninstall.log" 2>&1
+  # The generic control uses a clean default profile independent of the named service.
   # The unnamed profile uses a separate native identity root on this fresh runner.
   profile=""
   root="$HOME/Library/Application Support/OpenClaw"
