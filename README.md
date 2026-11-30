@@ -10,3 +10,11 @@ The [upstream PR](https://github.com/openclaw/openclaw/pull/201741) changes the 
 The base received the first test hunk from the PR. Both builds used the same unrelated, one-line ChatUI build fix from [upstream #209400](https://github.com/openclaw/openclaw/pull/209400). The Actions artifacts contain the applied patches. The text files above preserve the revision, toolchain, exit code and test result lines from those artifacts.
 
 The separate [packaged application workflow](.github/workflows/app.yml) checks the underlying error and the alert presentation text in the running application's own credential logs. WindowServer confirms that the same process has an on-screen window. OpenClaw sets its modal alert's [window sharing type to none](https://github.com/openclaw/openclaw/blob/211c313166bd7c1427c244727d1a79314d9fad1f/apps/macos/Sources/OpenClaw/AppActivation.swift#L139-L151). The Swift results above cover the test suite only.
+
+| Packaged app case | Recorded behavior |
+| --- | --- |
+| [Base with the older service](evidence/alerts/base.txt) | The bundled CLI refused the migration. The app presented Doctor and backup instructions. |
+| [PR with the same service](evidence/alerts/head.txt) | The app presented the CLI refusal, both versions, the npm installation root and the update command. |
+| [PR with an incompatible local credential schema](evidence/alerts/native-control.txt) | The app retained the generic Doctor and backup instructions. |
+
+Each receipt links to its Actions job and includes the served commit, toolchain, error, alert presentation text and window metadata. No dialog image was captured.
