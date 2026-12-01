@@ -1,0 +1,13 @@
+Source: https://github.com/MertBasar0/openclaw-pr-201741-macos-proof/actions/runs/46692168500/job/142802243143
+App commit 4de47abe7a24519d3a60124757ba57a2e3fd62e2
+App version 2026.11.10
+Older npm Gateway 2026.11.4
+ProductName:		macOS
+ProductVersion:		26.7.2
+BuildVersion:		25G332
+Xcode 26.6
+Build version 17F113
+
+Underlying failure (excerpt): Local client credential schema does not match version 1
+Alert presentation log: OpenClaw client credentials need recovery. Quit OpenClaw, run openclaw doctor --fix with the matching CLI, then reopen OpenClaw. If you restored a backup, restore its matching client credentials too.
+On-screen window owned by launched app: 260 x 282; WindowServer sharing state: 0.

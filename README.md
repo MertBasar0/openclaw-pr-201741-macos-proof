@@ -2,6 +2,8 @@
 
 The [upstream PR](https://github.com/openclaw/openclaw/pull/201741) changes the launch alert shown when the bundled CLI refuses to migrate a database still used by an older Gateway. This repository runs manually dispatched evidence jobs on GitHub-hosted Apple Silicon.
 
+On the revised PR head `4de47ab`, all [eight Swift tests](evidence/4de47ab/swift.txt) passed, including the paused and extended-stable app-owned service cases. The packaged application showed the [older npm service refusal](evidence/4de47ab/head.txt) and kept the [generic native-error recovery](evidence/4de47ab/native-control.txt). The original before/after comparison follows.
+
 | Revision | Focused Swift result |
 | --- | --- |
 | Base `39607dbb88` | [6 tests, one expected failure](evidence/native/base.txt). The refusal had no recovery suggestion. [Actions job](https://github.com/MertBasar0/openclaw-pr-201741-macos-proof/actions/runs/46489430204/job/142097702195) |
