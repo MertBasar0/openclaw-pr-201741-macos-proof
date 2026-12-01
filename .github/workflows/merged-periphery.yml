@@ -1,5 +1,11 @@
 name: Verify merged PR 201741 test fix
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      github_merge:
+        description: Check the GitHub merge commit recorded after pushing the candidate
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,6 +20,7 @@ jobs:
         with:
           node-version: 24.19.0
       - name: Reconstruct and verify the candidate tree
+        if: ${{ !inputs.github_merge }}
         run: |
           set -euo pipefail
           main=606b0af6509ffa7e69deffcf4a92645e175092d8
@@ -30,6 +37,17 @@ jobs:
           tree=$(git write-tree)
           echo "Corrected merged tree: $tree"
           test "$tree" = efb69c87d2f88ea942d1cdc1a21921e506e04804
+      - name: Check out GitHub's published PR merge commit
+        if: inputs.github_merge
+        run: |
+          set -euo pipefail
+          git init -q source
+          cd source
+          merge=1e1bac8acecfe19c71fc24f5a6f1ef6eee2a24c7
+          git fetch -q --depth=1 https://github.com/openclaw/openclaw.git "$merge"
+          git checkout -q --detach "$merge"
+          git show -s --format='%H %T' HEAD
+          test "$(git rev-parse HEAD^{tree})" = 67c5b5242e142b8ab81d744df3ae0bc45a01a929
       - name: Prepare tools and dependencies
         working-directory: source
         run: |
@@ -53,3 +71,6 @@ jobs:
       - name: Run strict macOS Periphery scan
         working-directory: source/apps/macos
         run: periphery scan --config .periphery.yml --skip-build --strict --format json --write-results "$RUNNER_TEMP/mac-app-findings.json"
+      - name: Scan shared OpenClawKit from the macOS index
+        working-directory: source/apps/macos
+        run: periphery scan --config .periphery.yml --skip-build --format json --report-include '../shared/OpenClawKit/Sources/**' --retain-files '**/GenerateGatewayProtocol/GatewayModels.swift' --write-results "$RUNNER_TEMP/shared-macos.json"
