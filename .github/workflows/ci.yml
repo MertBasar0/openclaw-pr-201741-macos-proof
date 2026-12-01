@@ -1,6 +1,11 @@
 name: PR 201741 macOS evidence
 on:
   workflow_dispatch:
+    inputs:
+      head_only:
+        description: Verify only the updated PR revision
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -10,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [base, head]
+        lane: ${{ fromJSON(inputs.head_only && '["head"]' || '["base","head"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +32,7 @@ jobs:
           path: receipts/
           retention-days: 30
   desktop:
+    if: ${{ !inputs.head_only }}
     runs-on: macos-26
     timeout-minutes: 10
     steps:

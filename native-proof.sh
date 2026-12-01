@@ -2,7 +2,7 @@
 set -euo pipefail
 lane="$1"
 base=39607dbb88223eebb4e2e31492da99abbd35bb43
-head=211c313166bd7c1427c244727d1a79314d9fad1f
+head=4de47abe7a24519d3a60124757ba57a2e3fd62e2
 out="$PWD/receipts"
 mkdir -p "$out"
 git init -q source
@@ -39,6 +39,7 @@ log = pathlib.Path(path).read_text()
 name = "settled CLI schema refusal carries its recovery suggestion"
 if lane == "head":
     passed = status == "0" and re.search(re.escape(name) + r"[^\n]*passed", log) and re.search(r"Test run with [1-9]\d* tests?[^\n]*passed", log)
+    passed = passed and re.search(r'app-owned service keeps generic recovery when replacement is ineligible[^\n]*2 test cases passed', log)
 else:
     passed = status != "0" and re.search(re.escape(name) + r"[^\n]*failed", log) and "localizedRecoverySuggestion" in log and re.search(r"with 1 issue", log) and "Expectation failed" in log
 if not passed:

@@ -3,7 +3,7 @@ set -euo pipefail
 lane="$1"
 case "$lane" in
   base) sha=39607dbb88223eebb4e2e31492da99abbd35bb43 ;;
-  head) sha=211c313166bd7c1427c244727d1a79314d9fad1f ;;
+  head) sha=4de47abe7a24519d3a60124757ba57a2e3fd62e2 ;;
   *) exit 2 ;;
 esac
 [[ "$GITHUB_ACTIONS" == true && "$RUNNER_OS" == macOS ]]
