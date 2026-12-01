@@ -1,0 +1,55 @@
+name: Verify merged PR 201741 test fix
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+      - name: Reconstruct and verify the candidate tree
+        run: |
+          set -euo pipefail
+          main=606b0af6509ffa7e69deffcf4a92645e175092d8
+          head=4de47abe7a24519d3a60124757ba57a2e3fd62e2
+          base=39607dbb88223eebb4e2e31492da99abbd35bb43
+          git init -q source
+          cd source
+          git fetch -q --depth=1 https://github.com/openclaw/openclaw.git "$main" "$base"
+          git fetch -q --depth=1 https://github.com/MertBasar0/openclaw.git "$head"
+          git checkout -q --detach "$main"
+          merged=$(git merge-tree --write-tree --merge-base="$base" "$head" "$main")
+          git read-tree --reset -u "$merged"
+          git apply --index ../root-label.patch
+          tree=$(git write-tree)
+          echo "Corrected merged tree: $tree"
+          test "$tree" = efb69c87d2f88ea942d1cdc1a21921e506e04804
+      - name: Prepare tools and dependencies
+        working-directory: source
+        run: |
+          set -euo pipefail
+          source scripts/lib/swift-toolchain.sh
+          select_xcode_toolchain
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --optional --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...' --config.ignore-scripts=false --config.engine-strict=false --config.enable-pre-post-scripts=true --config.side-effects-cache=true
+          node scripts/prepare-apple-mermaid.mjs
+          ./scripts/install-periphery.sh "$RUNNER_TEMP/openclaw-periphery"
+          echo "$RUNNER_TEMP/openclaw-periphery" >> "$GITHUB_PATH"
+      - name: Build the macOS Periphery index including all test targets
+        working-directory: source/apps/macos
+        run: swift build --build-system native --scratch-path ../../.cache/periphery-swift --build-tests --enable-index-store
+      - name: Test schema refusal and ownership recovery
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node scripts/test-macos-native.mts named --package-path apps/macos --scratch-path "$PWD/.cache/periphery-swift" --build-system native --skip-build --filter ClientCredentialStartupTests 2>&1 | tee "$RUNNER_TEMP/regression.log"
+          grep -E 'settled CLI schema refusal carries its recovery suggestion.*passed' "$RUNNER_TEMP/regression.log"
+      - name: Run strict macOS Periphery scan
+        working-directory: source/apps/macos
+        run: periphery scan --config .periphery.yml --skip-build --strict --format json --write-results "$RUNNER_TEMP/mac-app-findings.json"

@@ -1,0 +1,13 @@
+diff --git a/apps/macos/Tests/OpenClawIPCTests/ClientCredentialStartupTests.swift b/apps/macos/Tests/OpenClawIPCTests/ClientCredentialStartupTests.swift
+index dbddbae..c178410 100644
+--- a/apps/macos/Tests/OpenClawIPCTests/ClientCredentialStartupTests.swift
++++ b/apps/macos/Tests/OpenClawIPCTests/ClientCredentialStartupTests.swift
+@@ -15,7 +15,7 @@ struct ClientCredentialStartupTests {
+         environment["TEST_STDERR"] = "[openclaw] Reason: \(refusal)\nother diagnostic"
+         do {
+             try await ClientCredentialStartup.prepare(
+-                executionRoot: fixture.executionRoot,
++                root: fixture.executionRoot,
+                 configURL: fixture.configURL,
+                 bundle: fixture.bundle,
+                 profile: AppProfile(environment: [:]),
