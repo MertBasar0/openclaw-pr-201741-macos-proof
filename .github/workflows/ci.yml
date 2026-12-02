@@ -1,49 +1,35 @@
 name: PR 201741 macOS evidence
-on:
-  workflow_dispatch:
-    inputs:
-      head_only:
-        description: Verify only the updated PR revision
-        type: boolean
-        default: false
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   swift:
     runs-on: macos-26
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: ${{ fromJSON(inputs.head_only && '["head"]' || '["base","head"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: MertBasar0/openclaw
+          ref: 2097101bb80138e2ac7e8956a75cdc3baa2bfc0e
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.19.0
-      - name: Verify the pinned native regression
-        run: bash native-proof.sh ${{ matrix.lane }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Swift-${{ matrix.lane }}
-          path: receipts/
-          retention-days: 30
-  desktop:
-    if: ${{ !inputs.head_only }}
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Check window capture on the disposable worker
-        run: bash desktop-probe.sh
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: Desktop-capability-only
-          path: probe.png
-          retention-days: 3
+      - name: Prepare the macOS test build
+        run: |
+          set -euo pipefail
+          source scripts/lib/swift-toolchain.sh
+          select_xcode_toolchain
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          npm install --global pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --optional --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...' --config.ignore-scripts=false --config.engine-strict=false --config.enable-pre-post-scripts=true --config.side-effects-cache=true
+          node scripts/prepare-apple-mermaid.mjs
+      - name: Verify alert copy and recovery paths
+        run: |
+          set -euo pipefail
+          swift build --package-path apps/macos --build-system native --disable-index-store --build-tests
+          node scripts/test-macos-native.mts named --package-path apps/macos --build-system native --skip-build --filter ClientCredentialStartupTests 2>&1 | tee "$RUNNER_TEMP/alert-tests.log"
+          grep -E 'only a separately managed service is offered the CLI update.*passed' "$RUNNER_TEMP/alert-tests.log"
+          grep -E 'Test run with [1-9][0-9]* tests?.*passed' "$RUNNER_TEMP/alert-tests.log"
+      - name: Verify native localization
+        run: pnpm native:i18n:verify
